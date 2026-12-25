@@ -33,6 +33,8 @@ check(capture.isCapturing, "손가락이 닿는 순간부터 잡음")
 _ = capture.update(fingers: [], command: true)
 check(!capture.isCapturing, "손을 떼면 해제")
 
+check(SystemOverlay.show(.volume, value: Volume.get() ?? 0.5), "시스템 표시를 띄울 수 있음")
+
 // 실제 장치에 적용 (끝나면 원래 값으로 복구)
 let controller = Controller()
 if let original = Volume.get() {

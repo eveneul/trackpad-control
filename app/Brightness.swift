@@ -11,7 +11,7 @@ enum Brightness {
     private static let getFunction = lib?.function("DisplayServicesGetBrightness", as: Get.self)
     private static let setFunction = lib?.function("DisplayServicesSetBrightness", as: Set.self)
 
-    private static var display: CGDirectDisplayID? {
+    static var display: CGDirectDisplayID? {
         var displays = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(16, &displays, &count) == .success else { return nil }

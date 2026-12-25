@@ -12,6 +12,7 @@ final class Controller {
         case .began(let target):
             value = target == .brightness ? Brightness.get() : Volume.get()
             applied = value ?? 0
+            if let value { SystemOverlay.show(target, value: value) }
             print(value == nil ? "\(name(target)): 이 장치는 조절할 수 없음" : "\(name(target)) 조절 시작")
 
         case .moved(let target, let delta):
@@ -28,6 +29,7 @@ final class Controller {
             let ok = target == .brightness ? Brightness.set(new) : Volume.set(new)
             if ok {
                 applied = new
+                SystemOverlay.show(target, value: new)
                 onChange?()
             }
             print("\(name(target)) \(ok ? "\(Int((new * 100).rounded()))%" : "변경 실패")")
