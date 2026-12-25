@@ -4,6 +4,7 @@ import SwiftUI
 struct Panel: View {
     @ObservedObject var engine: Engine
     @ObservedObject var settings: Settings
+    @StateObject private var loginItem = LoginItem()
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     init(engine: Engine) {
@@ -39,8 +40,11 @@ struct Panel: View {
         }
         .padding(16)
         .frame(width: 292)
-        .onAppear { engine.refresh() }
+        .onAppear { engine.refresh(); loginItem.refresh() }
         .onReceive(tick) { _ in engine.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            loginItem.refresh()   // 시스템 설정에서 바꾼 상태도 반영
+        }
     }
 
     private var controls: some View {
@@ -65,6 +69,20 @@ struct Panel: View {
                 }
             }
             .disabled(!settings.enabled)
+
+            Divider()
+            Toggle(isOn: Binding(get: { loginItem.isOn }, set: { loginItem.set($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("로그인할 때 자동 실행")
+                    if let message = loginItem.message {
+                        Text(message).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .disabled(!loginItem.isInstalled)
         }
         .tint(.sound)
         .padding(14)
