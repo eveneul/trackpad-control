@@ -40,7 +40,7 @@ final class Engine: ObservableObject {
 
     private func startScrollBlocker() {
         canBlockScroll = ScrollBlocker.hasPermission
-            && ScrollBlocker.start { [weak self] in self?.recognizer.isCapturing ?? false }
+            && ScrollBlocker.start { [weak self] in self?.recognizer.holdsScroll ?? false }
     }
 
     func handle(_ fingers: [Finger]) {
@@ -56,7 +56,10 @@ final class Engine: ObservableObject {
         if let event = recognizer.update(fingers: fingers, command: command) {
             switch event {
             case .began(let target): log.notice("시작 \(String(describing: target), privacy: .public)")
-            case .ended(let target): log.notice("끝 \(String(describing: target), privacy: .public)")
+            case .ended(let target):
+                // 끊기는 문제를 추적할 수 있게 끝난 이유를 남긴다
+                let reason = command ? "손가락 뗌" : (NSEvent.pressedMouseButtons != 0 ? "클릭" : "커맨드 뗌")
+                log.notice("끝 \(String(describing: target), privacy: .public): \(reason, privacy: .public), 닿은 손가락 \(fingers.count)")
             case .moved: break
             }
             controller.handle(event)
@@ -65,7 +68,7 @@ final class Engine: ObservableObject {
     }
 
     private func updateCursor() {
-        guard recognizer.isCapturing else {
+        guard recognizer.holdsCursor else {
             CursorLock.unlock()
             watchdog?.invalidate()
             watchdog = nil

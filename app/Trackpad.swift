@@ -19,7 +19,8 @@ enum Trackpad {
                 // 상태 4 = 막 닿음, 5 = 닿아 있음. 떠 있거나 떼는 중인 손가락은 제외
                 let state = data.load(fromByteOffset: 20, as: Int32.self)
                 guard state == 4 || state == 5 else { continue }
-                fingers.append(Finger(x: data.load(fromByteOffset: 32, as: Float.self),
+                fingers.append(Finger(id: data.load(fromByteOffset: 16, as: Int32.self),
+                                      x: data.load(fromByteOffset: 32, as: Float.self),
                                       y: data.load(fromByteOffset: 36, as: Float.self)))
             }
         }
