@@ -16,17 +16,20 @@ enum GestureEvent: Equatable {
 struct GestureRecognizer {
     // 조절하고 싶으면 이 숫자를 바꾼다
     var startDistance: Float = 0.03    // 이만큼 움직여야 시작
-    var deadZone: ClosedRange<Float> = 0.35...0.65   // 가운데 빈 구역 (커맨드+클릭하러 움직일 때 쓰는 곳)
+    var mode = FingerMode.both
+    // 가운데 빈 구역. 한 손가락은 커맨드+클릭하러 움직일 수 있게 더 넓다
+    var oneFingerDeadZone: ClosedRange<Float> = 0.35...0.65
+    var twoFingerDeadZone: ClosedRange<Float> = 0.45...0.55
 
     private enum State {
         case idle                                          // 대기
-        case waiting(Target, startX: Float, startY: Float) // 손가락이 닿음, 아직 안 움직임
-        case active(Target, lastY: Float)                  // 조절 중
+        case waiting(Target, count: Int, startX: Float, startY: Float) // 손가락이 닿음, 아직 안 움직임
+        case active(Target, count: Int, lastY: Float)      // 조절 중
         case blocked                                       // 손을 다 뗄 때까지 무시
     }
     private var state = State.idle
 
-    // 손가락을 이 제스처로 보고 있는지 (커서를 멈출지 정할 때 사용)
+    // 손가락을 이 제스처로 보고 있는지 (커서와 스크롤을 멈출지 정할 때 사용)
     var isCapturing: Bool {
         switch state {
         case .waiting, .active: return true
@@ -38,31 +41,42 @@ struct GestureRecognizer {
         // 손을 모두 떼면 처음으로
         if fingers.isEmpty { return finish(.idle) }
 
-        // 한 손가락 + 커맨드가 아니면 시작하지 않고, 조절 중이었다면 끝낸다
-        guard fingers.count == 1, command else { return finish(.blocked) }
-        let x = fingers[0].x, y = fingers[0].y
+        let count = fingers.count
+        // 두 손가락만 쓰는 설정이면 첫 손가락이 닿았을 때 두 번째를 기다린다
+        if case .idle = state, count == 1, !mode.allows(1) { return nil }
+        // 정한 손가락 수 + 커맨드가 아니면 시작하지 않고, 조절 중이었다면 끝낸다
+        guard mode.allows(count), command else { return finish(.blocked) }
+
+        switch state {
+        case .waiting(_, let old, _, _) where old < count: state = .idle   // 두 번째 손가락이 막 닿음
+        case .waiting(_, let old, _, _) where old > count: return finish(.blocked)
+        case .active(_, let old, _) where old != count: return finish(.blocked)
+        default: break
+        }
+        let x = fingers.map(\.x).reduce(0, +) / Float(count)
+        let y = fingers.map(\.y).reduce(0, +) / Float(count)
 
         switch state {
         case .idle:
-            if deadZone.contains(x) {
+            if (count == 1 ? oneFingerDeadZone : twoFingerDeadZone).contains(x) {
                 state = .blocked
             } else {
-                state = .waiting(x < 0.5 ? .brightness : .volume, startX: x, startY: y)
+                state = .waiting(x < 0.5 ? .brightness : .volume, count: count, startX: x, startY: y)
             }
             return nil
 
-        case let .waiting(target, startX, startY):
+        case let .waiting(target, _, startX, startY):
             let dx = abs(x - startX), dy = abs(y - startY)
             if max(dx, dy) < startDistance { return nil }
             if dx > dy {            // 가로로 움직이면 이 제스처가 아님
                 state = .blocked
                 return nil
             }
-            state = .active(target, lastY: y)
+            state = .active(target, count: count, lastY: y)
             return .began(target)
 
-        case let .active(target, lastY):
-            state = .active(target, lastY: y)
+        case let .active(target, _, lastY):
+            state = .active(target, count: count, lastY: y)
             return y == lastY ? nil : .moved(target, y - lastY)
 
         case .blocked:
@@ -72,7 +86,7 @@ struct GestureRecognizer {
 
     private mutating func finish(_ next: State) -> GestureEvent? {
         defer { state = next }
-        if case let .active(target, _) = state { return .ended(target) }
+        if case let .active(target, _, _) = state { return .ended(target) }
         return nil
     }
 }

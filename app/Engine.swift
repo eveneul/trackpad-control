@@ -1,13 +1,16 @@
 import AppKit
 import os
 
-// 트랙패드, 제스처 판정, 커서 멈추기를 연결하고 화면에 보여 줄 상태를 알린다
+// 트랙패드, 제스처 판정, 커서와 스크롤 멈추기를 연결하고 화면에 보여 줄 상태를 알린다
 final class Engine: ObservableObject {
     static let shared = Engine()
 
     @Published var brightness: Float?
     @Published var volume: Float?
     @Published var trackpadConnected = true
+    @Published var canBlockScroll = false   // 두 손가락에 필요한 손쉬운 사용 권한이 있는지
+
+    let settings: Settings
 
     private var recognizer = GestureRecognizer()
     private let controller = Controller()
@@ -16,6 +19,8 @@ final class Engine: ObservableObject {
     private var lastFrame: TimeInterval = 0
     private var watchdog: Timer?
 
+    init(settings: Settings = Settings()) { self.settings = settings }
+
     func start() {
         // 화면에 보이지 않아도 macOS가 이 앱을 재우지 않게 한다 (맥 자체의 잠자기는 막지 않음)
         activity = ProcessInfo.processInfo.beginActivity(
@@ -23,17 +28,31 @@ final class Engine: ObservableObject {
         controller.onChange = { [weak self] in self?.refresh() }
         refresh()
         trackpadConnected = Trackpad.start { [weak self] in self?.handle($0) }
-        log.notice("시작: 트랙패드 연결 \(self.trackpadConnected)")
+        startScrollBlocker()
+        if !canBlockScroll {   // 권한이 생기면 시작한다
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+                self?.startScrollBlocker()
+                if self?.canBlockScroll ?? true { timer.invalidate() }
+            }
+        }
+        log.notice("시작: 트랙패드 연결 \(self.trackpadConnected), 스크롤 막기 \(self.canBlockScroll)")
+    }
+
+    private func startScrollBlocker() {
+        canBlockScroll = ScrollBlocker.hasPermission
+            && ScrollBlocker.start { [weak self] in self?.recognizer.isCapturing ?? false }
     }
 
     func handle(_ fingers: [Finger]) {
         lastFrame = ProcessInfo.processInfo.systemUptime
         // 다른 보조키 없이 커맨드만 눌렀는지 확인. 클릭 중이면 커맨드+클릭/드래그이므로 제외
         let flags = CGEventSource.flagsState(.combinedSessionState)
-        let command = flags.contains(.maskCommand)
+        let command = settings.enabled && flags.contains(.maskCommand)
             && flags.isDisjoint(with: [.maskShift, .maskControl, .maskAlternate])
             && NSEvent.pressedMouseButtons == 0
 
+        recognizer.mode = settings.fingers
+        controller.sensitivity = Float(settings.sensitivity)
         if let event = recognizer.update(fingers: fingers, command: command) {
             switch event {
             case .began(let target): log.notice("시작 \(String(describing: target), privacy: .public)")

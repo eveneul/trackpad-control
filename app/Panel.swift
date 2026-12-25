@@ -3,7 +3,13 @@ import SwiftUI
 // 메뉴바 아이콘을 눌렀을 때 나오는 화면. 트랙패드처럼 왼쪽은 밝기, 오른쪽은 볼륨
 struct Panel: View {
     @ObservedObject var engine: Engine
+    @ObservedObject var settings: Settings
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    init(engine: Engine) {
+        self.engine = engine
+        settings = engine.settings
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -17,9 +23,16 @@ struct Panel: View {
             }
             .frame(height: 168)
 
-            Text(engine.trackpadConnected ? "⌘ + 한 손가락을 위아래로" : "트랙패드에 연결할 수 없음")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            if !engine.trackpadConnected {
+                Text("트랙패드에 연결할 수 없음").font(.callout)
+            }
+            controls
+            if settings.fingers != .one && !engine.canBlockScroll {
+                Button { ScrollBlocker.requestPermission() } label: {
+                    row("스크롤 막기 권한 허용", symbol: "hand.raised.fill")
+                }
+                .buttonStyle(.plain)
+            }
 
             Button { NSApplication.shared.terminate(nil) } label: { row("종료", symbol: "power") }
                 .buttonStyle(.plain)
@@ -28,6 +41,34 @@ struct Panel: View {
         .frame(width: 292)
         .onAppear { engine.refresh() }
         .onReceive(tick) { _ in engine.refresh() }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            Toggle(isOn: $settings.enabled) {
+                Text("⌘ 제스처 사용").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+
+            Group {
+                Picker("손가락 수", selection: $settings.fingers) {
+                    ForEach(FingerMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                HStack(spacing: 8) {
+                    Text("느림").font(.callout).foregroundStyle(.secondary)
+                    Slider(value: $settings.sensitivity, in: Settings.sensitivityRange)
+                        .accessibilityLabel("감도")
+                    Text("빠름").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!settings.enabled)
+        }
+        .tint(.sound)
+        .padding(14)
+        .glass(in: .rect(cornerRadius: 20, style: .continuous))
     }
 
     private func row(_ title: String, symbol: String) -> some View {
