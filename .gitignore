@@ -1,5 +1,7 @@
-touch
-volume
-brightness
+/touch
+/volume
+/brightness
+/trackpad-control
+/run-tests
 .build/
 .DS_Store
