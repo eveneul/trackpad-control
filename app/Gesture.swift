@@ -16,17 +16,17 @@ enum GestureEvent: Equatable {
 struct GestureRecognizer {
     // 조절하고 싶으면 이 숫자를 바꾼다
     var startDistance: Float = 0.03    // 이만큼 움직여야 시작
-    var deadZone: ClosedRange<Float> = 0.45...0.55   // 가운데 빈 구역
+    var deadZone: ClosedRange<Float> = 0.35...0.65   // 가운데 빈 구역 (커맨드+클릭하러 움직일 때 쓰는 곳)
 
     private enum State {
         case idle                                          // 대기
-        case waiting(Target, startX: Float, startY: Float) // 두 손가락이 닿음, 아직 안 움직임
+        case waiting(Target, startX: Float, startY: Float) // 손가락이 닿음, 아직 안 움직임
         case active(Target, lastY: Float)                  // 조절 중
         case blocked                                       // 손을 다 뗄 때까지 무시
     }
     private var state = State.idle
 
-    // 두 손가락을 이 제스처로 보고 있는지 (스크롤을 막을지 정할 때 사용)
+    // 손가락을 이 제스처로 보고 있는지 (커서를 멈출지 정할 때 사용)
     var isCapturing: Bool {
         switch state {
         case .waiting, .active: return true
@@ -38,14 +38,9 @@ struct GestureRecognizer {
         // 손을 모두 떼면 처음으로
         if fingers.isEmpty { return finish(.idle) }
 
-        // 두 손가락 + 커맨드가 아니면 시작하지 않고, 조절 중이었다면 끝낸다
-        guard fingers.count == 2, command else {
-            if case .idle = state, fingers.count == 1 { return nil }  // 두 번째 손가락을 기다림
-            return finish(.blocked)
-        }
-
-        let x = (fingers[0].x + fingers[1].x) / 2
-        let y = (fingers[0].y + fingers[1].y) / 2
+        // 한 손가락 + 커맨드가 아니면 시작하지 않고, 조절 중이었다면 끝낸다
+        guard fingers.count == 1, command else { return finish(.blocked) }
+        let x = fingers[0].x, y = fingers[0].y
 
         switch state {
         case .idle:

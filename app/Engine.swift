@@ -1,37 +1,65 @@
-import CoreGraphics
-import Foundation
+import AppKit
+import os
 
-// 트랙패드, 제스처 판정, 스크롤 막기를 연결하고 화면에 보여 줄 상태를 알린다
+// 트랙패드, 제스처 판정, 커서 멈추기를 연결하고 화면에 보여 줄 상태를 알린다
 final class Engine: ObservableObject {
     static let shared = Engine()
 
     @Published var brightness: Float?
     @Published var volume: Float?
-    @Published var hasPermission = false
     @Published var trackpadConnected = true
 
     private var recognizer = GestureRecognizer()
     private let controller = Controller()
+    private let log = Logger(subsystem: "com.eveneul.trackpad-control", category: "gesture")
+    private var activity: NSObjectProtocol?
+    private var lastFrame: TimeInterval = 0
+    private var watchdog: Timer?
 
     func start() {
+        // 화면에 보이지 않아도 macOS가 이 앱을 재우지 않게 한다 (맥 자체의 잠자기는 막지 않음)
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "트랙패드 제스처 감지")
         controller.onChange = { [weak self] in self?.refresh() }
         refresh()
+        trackpadConnected = Trackpad.start { [weak self] in self?.handle($0) }
+        log.notice("시작: 트랙패드 연결 \(self.trackpadConnected)")
+    }
 
-        trackpadConnected = Trackpad.start { [weak self] fingers in
-            guard let self else { return }
-            // 다른 보조키 없이 커맨드만 눌렀는지 확인
-            let flags = CGEventSource.flagsState(.combinedSessionState)
-            let command = flags.contains(.maskCommand)
-                && flags.isDisjoint(with: [.maskShift, .maskControl, .maskAlternate])
-            if let event = self.recognizer.update(fingers: fingers, command: command) {
-                self.controller.handle(event)
+    func handle(_ fingers: [Finger]) {
+        lastFrame = ProcessInfo.processInfo.systemUptime
+        // 다른 보조키 없이 커맨드만 눌렀는지 확인. 클릭 중이면 커맨드+클릭/드래그이므로 제외
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let command = flags.contains(.maskCommand)
+            && flags.isDisjoint(with: [.maskShift, .maskControl, .maskAlternate])
+            && NSEvent.pressedMouseButtons == 0
+
+        if let event = recognizer.update(fingers: fingers, command: command) {
+            switch event {
+            case .began(let target): log.notice("시작 \(String(describing: target), privacy: .public)")
+            case .ended(let target): log.notice("끝 \(String(describing: target), privacy: .public)")
+            case .moved: break
             }
+            controller.handle(event)
         }
+        updateCursor()
+    }
 
-        if startScrollBlocker() { return }
-        // 권한이 생길 때까지 기다린다 (그동안에도 조절은 동작)
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
-            if self?.startScrollBlocker() ?? true { timer.invalidate() }
+    private func updateCursor() {
+        guard recognizer.isCapturing else {
+            CursorLock.unlock()
+            watchdog?.invalidate()
+            watchdog = nil
+            return
+        }
+        CursorLock.lock()
+        CursorLock.hold()
+        // 손을 뗐다는 신호를 놓쳐도 커서가 계속 묶여 있지 않게 한다
+        if watchdog == nil {
+            watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                guard let self, ProcessInfo.processInfo.systemUptime - self.lastFrame > 0.5 else { return }
+                self.handle([])
+            }
         }
     }
 
@@ -40,13 +68,5 @@ final class Engine: ObservableObject {
         let newBrightness = Brightness.get(), newVolume = Volume.get()
         if brightness != newBrightness { brightness = newBrightness }
         if volume != newVolume { volume = newVolume }
-    }
-
-    private func startScrollBlocker() -> Bool {
-        guard ScrollBlocker.hasPermission,
-              ScrollBlocker.start(isCapturing: { [weak self] in self?.recognizer.isCapturing ?? false })
-        else { return false }
-        hasPermission = true
-        return true
     }
 }

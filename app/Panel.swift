@@ -17,16 +17,10 @@ struct Panel: View {
             }
             .frame(height: 168)
 
-            Text(engine.trackpadConnected ? "⌘ + 두 손가락을 위아래로" : "트랙패드에 연결할 수 없음")
+            Text(engine.trackpadConnected ? "⌘ + 한 손가락을 위아래로" : "트랙패드에 연결할 수 없음")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            if !engine.hasPermission {
-                Button { ScrollBlocker.requestPermission() } label: {
-                    row("스크롤 막기 권한 허용", symbol: "hand.raised.fill")
-                }
-                .buttonStyle(.plain)
-            }
             Button { NSApplication.shared.terminate(nil) } label: { row("종료", symbol: "power") }
                 .buttonStyle(.plain)
         }
