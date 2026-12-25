@@ -27,6 +27,22 @@ check(run([(two(0.2, 0.2), true), (two(0.2, 0.22), true), ([], true)]).isEmpty, 
 check(targets(run([(two(0.2, 0.2), true), (two(0.2, 0.3), true), (two(0.2, 0.4), false), (two(0.2, 0.5), true), (two(0.2, 0.6), true)])) == "시작brightness 끝", "커맨드를 떼면 종료, 손을 떼기 전엔 재시작 안 함")
 check(run([(two(0.2, 0.2) + one, true), (two(0.2, 0.3), true), (two(0.2, 0.5), true)]).isEmpty, "세 손가락은 무시")
 
+// 스크롤 막기 판정: (단계, 관성, 제스처 중인지)
+func blocked(_ events: [(Int64, Int64, Bool)]) -> [Bool] {
+    var f = ScrollFilter()
+    return events.map { f.shouldBlock(phase: $0.0, momentum: $0.1, capturing: $0.2) }
+}
+check(blocked([(1, 0, false), (2, 0, false), (4, 0, false), (0, 1, false), (0, 3, false)]) == [false, false, false, false, false], "평소 스크롤과 관성은 통과")
+check(blocked([(128, 0, true), (1, 0, true), (2, 0, true), (4, 0, false), (0, 1, false), (0, 2, false), (0, 3, false)]) == Array(repeating: true, count: 7), "제스처 스크롤은 관성까지 막음")
+check(blocked([(1, 0, true), (4, 0, false), (0, 2, false), (1, 0, false), (2, 0, false)]) == [true, true, true, false, false], "제스처 뒤 새 스크롤은 통과")
+check(blocked([(1, 0, true), (2, 0, true), (2, 0, false)]) == [true, true, true], "커맨드를 먼저 떼도 그 스크롤은 계속 막음")
+check(blocked([(0, 0, true)]) == [false], "마우스 휠은 통과")
+var capture = GestureRecognizer()
+_ = capture.update(fingers: two(0.2, 0.2), command: true)
+check(capture.isCapturing, "두 손가락이 닿는 순간부터 막음")
+_ = capture.update(fingers: [], command: true)
+check(!capture.isCapturing, "손을 떼면 해제")
+
 // 실제 장치에 적용 (끝나면 원래 값으로 복구)
 let controller = Controller()
 if let original = Volume.get() {

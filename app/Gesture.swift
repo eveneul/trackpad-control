@@ -26,6 +26,14 @@ struct GestureRecognizer {
     }
     private var state = State.idle
 
+    // 두 손가락을 이 제스처로 보고 있는지 (스크롤을 막을지 정할 때 사용)
+    var isCapturing: Bool {
+        switch state {
+        case .waiting, .active: return true
+        case .idle, .blocked: return false
+        }
+    }
+
     mutating func update(fingers: [Finger], command: Bool) -> GestureEvent? {
         // 손을 모두 떼면 처음으로
         if fingers.isEmpty { return finish(.idle) }
