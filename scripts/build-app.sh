@@ -32,5 +32,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --sign - "$APP"
+# 전용 인증서가 있으면 그것으로, 없으면 임시 서명 (임시 서명은 빌드할 때마다 권한이 풀릴 수 있음)
+IDENTITY="Trackpad Control Dev"
+if ! security find-identity -p codesigning | grep -qF "\"$IDENTITY\""; then
+    echo "전용 인증서가 없어 임시 서명을 사용합니다. scripts/make-signing-cert.sh 를 먼저 실행하세요"
+    IDENTITY="-"
+fi
+codesign --force --sign "$IDENTITY" "$APP"
 echo "완성: $APP"
