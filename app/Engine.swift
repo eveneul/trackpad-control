@@ -35,7 +35,33 @@ final class Engine: ObservableObject {
                 if self?.canBlockScroll ?? true { timer.invalidate() }
             }
         }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.handle([])   // 조절 중이었다면 끝내고 커서를 놓아준다
+        }
+        center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.reconnect(after: 1, retry: true)
+        }
         log.notice("시작: 트랙패드 연결 \(self.trackpadConnected), 스크롤 막기 \(self.canBlockScroll)")
+    }
+
+    // 깨어난 직후에는 트랙패드가 준비되지 않았을 수 있어 잠시 기다렸다가 연결한다
+    private func reconnect(after delay: TimeInterval, retry: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.handle([])
+            self.trackpadConnected = Trackpad.reconnect()
+            ScrollBlocker.resume()
+            self.refresh()
+            let connectedAt = ProcessInfo.processInfo.systemUptime
+            self.log.notice("깨어남: 트랙패드 다시 연결 \(self.trackpadConnected)")
+            guard retry else { return }
+            // 5초 동안 손가락 신호가 없었다면 한 번 더 연결한다
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, self.lastFrame <= connectedAt else { return }
+                self.reconnect(after: 0, retry: false)
+            }
+        }
     }
 
     private func startScrollBlocker() {

@@ -9,6 +9,11 @@ enum Trackpad {
     private typealias Register = @convention(c) (UnsafeMutableRawPointer, Callback) -> Void
     private typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Int32
 
+    private typealias Stop = @convention(c) (UnsafeMutableRawPointer) -> Int32
+    private typealias IsRunning = @convention(c) (UnsafeMutableRawPointer) -> Bool
+
+    private static let lib = PrivateFramework("MultitouchSupport")
+    private static var device: UnsafeMutableRawPointer?
     private static var handler: (([Finger]) -> Void)?
 
     private static let onTouch: Callback = { _, touches, count, _, _ in
@@ -29,13 +34,33 @@ enum Trackpad {
     }
 
     static func start(_ handler: @escaping ([Finger]) -> Void) -> Bool {
-        guard let lib = PrivateFramework("MultitouchSupport"),
+        self.handler = handler
+        return connect()
+    }
+
+    // 잠자기에서 깨어난 뒤처럼 연결이 끊겼을 수 있을 때 새로 연결한다
+    static func reconnect() -> Bool {
+        if let device, let lib {
+            lib.function("MTUnregisterContactFrameCallback", as: Register.self)?(device, onTouch)
+            _ = lib.function("MTDeviceStop", as: Stop.self)?(device)
+        }
+        device = nil
+        return connect()
+    }
+
+    static var isRunning: Bool {
+        guard let device, let check = lib?.function("MTDeviceIsRunning", as: IsRunning.self) else { return false }
+        return check(device)
+    }
+
+    private static func connect() -> Bool {
+        guard let lib,
               let create = lib.function("MTDeviceCreateDefault", as: CreateDefault.self),
               let register = lib.function("MTRegisterContactFrameCallback", as: Register.self),
               let start = lib.function("MTDeviceStart", as: Start.self),
-              let device = create() else { return false }
-        self.handler = handler
-        register(device, onTouch)
-        return start(device, 0) == 0
+              let new = create() else { return false }
+        device = new
+        register(new, onTouch)
+        return start(new, 0) == 0
     }
 }

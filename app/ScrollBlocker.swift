@@ -14,6 +14,11 @@ enum ScrollBlocker {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
+    // 잠자는 동안 macOS가 가로채기를 껐다면 다시 켠다
+    static func resume() {
+        if let tap, !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
+    }
+
     static func start(isCapturing: @escaping () -> Bool) -> Bool {
         self.isCapturing = isCapturing
         let callback: CGEventTapCallBack = { _, type, event, _ in
