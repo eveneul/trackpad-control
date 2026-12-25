@@ -5,3 +5,4 @@
 /run-tests
 .build/
 .DS_Store
+/build/

@@ -2,6 +2,8 @@
 final class Controller {
     var sensitivity: Float = 1.2   // 클수록 조금만 움직여도 많이 바뀜
 
+    var onChange: (() -> Void)?    // 값을 실제로 바꾼 뒤 호출
+
     private var value: Float?      // 조절 중인 값
     private var applied: Float = 0 // 마지막으로 실제 적용한 값
 
@@ -24,7 +26,10 @@ final class Controller {
             // 너무 자주 바꾸지 않도록 0.5%p 이상 변했거나 끝에 닿았을 때만 적용
             guard new != applied, abs(new - applied) >= 0.005 || new == lowest || new == 1 else { return }
             let ok = target == .brightness ? Brightness.set(new) : Volume.set(new)
-            if ok { applied = new }
+            if ok {
+                applied = new
+                onChange?()
+            }
             print("\(name(target)) \(ok ? "\(Int((new * 100).rounded()))%" : "변경 실패")")
 
         case .ended(let target):
