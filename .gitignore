@@ -1,4 +1,5 @@
 touch
 volume
+brightness
 .build/
 .DS_Store
