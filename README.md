@@ -36,17 +36,43 @@
 
 ## 설치
 
-macOS 14 이상과 Xcode(또는 Command Line Tools)가 필요합니다. macOS 15.7, Apple Silicon에서 만들고 확인했습니다.
+Apple Silicon 맥, macOS 14 이상, Xcode Command Line Tools(`xcode-select --install`)가 필요합니다. macOS 15.7에서 만들고 확인했습니다.
+
+완성된 앱을 내려받는 대신 소스를 받아 내 맥에서 빌드합니다. 두 방법 중 하나를 고릅니다.
+
+### 설치 스크립트
 
 ```bash
-./scripts/make-signing-cert.sh   # 처음 한 번만
-./scripts/install.sh             # 빌드해서 /Applications 에 설치
+curl -fsSL https://raw.githubusercontent.com/eveneul/trackpad-control/main/install.sh | bash
+```
+
+같은 명령을 다시 실행하면 최신 버전으로 업데이트됩니다. 삭제하려면 앱을 종료하고 `/Applications/TrackpadControl.app`을 지웁니다.
+
+### Homebrew
+
+```bash
+brew tap eveneul/trackpad-control https://github.com/eveneul/trackpad-control && brew trust --cask eveneul/trackpad-control/trackpad-control && brew install --cask eveneul/trackpad-control/trackpad-control
 open /Applications/TrackpadControl.app
 ```
 
-`make-signing-cert.sh`는 이 맥에서만 쓰는 서명 인증서(`Trackpad Control Dev`)를 로그인 키체인에 만듭니다. 서명이 같아야 다시 빌드해도 손쉬운 사용 권한이 유지됩니다.
+`brew trust`는 외부 저장소의 앱을 허용하는 명령입니다. 이 명령이 없다고 나오면 `brew update`를 먼저 실행합니다.
 
-코드를 고친 뒤에는 `install.sh`를 다시 실행하고, 메뉴바에서 앱을 종료했다가 다시 엽니다.
+- 업데이트: `brew update && brew upgrade --cask trackpad-control`
+- 삭제: `brew uninstall --cask trackpad-control`
+
+### 서명 인증서
+
+설치할 때 이 맥에서만 쓰는 서명 인증서(`Trackpad Control Dev`)를 로그인 키체인에 만듭니다. 서명이 같아야 업데이트해도 손쉬운 사용 권한이 유지됩니다. `codesign`이 키체인 암호를 물으면 입력하고 **항상 허용**을 누릅니다.
+
+### 소스에서 직접
+
+```bash
+git clone https://github.com/eveneul/trackpad-control.git
+cd trackpad-control
+./install.sh
+```
+
+코드를 고친 뒤에도 `./install.sh`를 실행하면 다시 빌드하고 앱을 새로 엽니다.
 
 ## 설정
 
