@@ -15,7 +15,3 @@ rm -rf "$DEST"
 ditto build/TrackpadControl.app "$DEST"
 codesign --verify --strict "$DEST"
 echo "설치됨: $DEST"
-if pgrep -x TrackpadControl >/dev/null; then
-    echo "이전 버전이 실행 중입니다. 메뉴바에서 종료한 뒤 새로 여세요"
-fi
-echo "열기: open $DEST"
