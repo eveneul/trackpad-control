@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 enum TapAction: String, CaseIterable, Codable {
     case mute, screenshot, app, lock, sleep, shortcut, none
@@ -56,7 +57,10 @@ enum TapRunner {
         case .screenshot:
             // 화면 기록 권한이 없으면 배경화면만 찍히므로 먼저 권한을 요청한다
             guard CGPreflightScreenCaptureAccess() else { CGRequestScreenCaptureAccess(); return }
-            launch("/usr/sbin/screencapture", ["-i", "-u"])   // -u: macOS에 설정된 위치에 저장
+            guard screenshot?.isRunning != true else { return }   // 이미 영역을 고르는 중
+            let saved = UserDefaults(suiteName: "com.apple.screencapture")
+            screenshot = launch("/usr/sbin/screencapture", screenshotArguments(
+                target: saved?.string(forKey: "target"), location: saved?.string(forKey: "location")))
         case .app:
             guard let path = setting.appPath else { return }
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init())
@@ -66,6 +70,19 @@ enum TapRunner {
             guard let name = setting.shortcut else { return }
             launch("/usr/bin/shortcuts", ["run", name])
         }
+    }
+
+    private static var screenshot: Process?
+    private static let log = Logger(subsystem: "com.eveneul.trackpad-control", category: "tap")
+
+    // ⇧⌘5의 옵션에서 고른 저장 위치를 따른다 (클립보드 또는 폴더, 기본은 데스크탑)
+    static func screenshotArguments(target: String?, location: String?, date: Date = Date()) -> [String] {
+        if target == "clipboard" { return ["-i", "-s", "-c"] }
+        let folder = NSString(string: location ?? "~/Desktop").expandingTildeInPath
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return ["-i", "-s", "\(folder)/스크린샷 \(format.string(from: date)).png"]
     }
 
     // 화면 잠금은 공개된 방법이 없어 비공개 프레임워크를 쓴다
@@ -84,7 +101,21 @@ enum TapRunner {
         }.value
     }
 
-    private static func launch(_ path: String, _ arguments: [String]) {
-        _ = try? Process.run(URL(fileURLWithPath: path), arguments: arguments)
+    @discardableResult
+    private static func launch(_ path: String, _ arguments: [String]) -> Process? {
+        let process = Process(), errors = Pipe()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.standardError = errors
+        process.terminationHandler = {
+            guard $0.terminationStatus != 0 else { return }
+            let message = String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self)
+            log.error("\(path, privacy: .public) 실패 \($0.terminationStatus): \(message, privacy: .public)")
+        }
+        do { try process.run() } catch {
+            log.error("\(path, privacy: .public) 실행 못 함: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        return process
     }
 }

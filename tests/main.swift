@@ -131,6 +131,15 @@ check(tapSettings.oneTap.action == .none && tapSettings.twoTaps.action == .scree
 tapSettings.oneTap = TapSetting(action: .app, appPath: "/System/Applications/Calculator.app")
 check(Settings(defaults: keyDefaults).oneTap == tapSettings.oneTap, "탭 동작이 저장됨")
 keyDefaults.removePersistentDomain(forName: keySuite)
+check(TapRunner.screenshotArguments(target: "clipboard", location: nil) == ["-i", "-s", "-c"], "스크린샷: 클립보드 설정을 따름")
+check(TapRunner.screenshotArguments(target: nil, location: "~/Pictures", date: Date(timeIntervalSince1970: 0)).last!.hasPrefix(NSHomeDirectory() + "/Pictures/스크린샷 19"), "스크린샷: 저장 폴더 설정을 따름")
+// 잘못된 옵션이면 바로 끝난다. 영역 고르기를 기다리면 정상이므로 취소한다
+for target in ["clipboard", "file"] {
+    let capture = try! Process.run(URL(fileURLWithPath: "/usr/sbin/screencapture"), arguments: TapRunner.screenshotArguments(target: target, location: NSTemporaryDirectory()))
+    Thread.sleep(forTimeInterval: 1)
+    check(capture.isRunning, "스크린샷: 영역 고르기가 시작됨 (\(target))")
+    capture.terminate(); capture.waitUntilExit()
+}
 check(TapRunner.lockScreen != nil, "화면 잠금 기능을 찾을 수 있음")
 
 // 커서를 붙잡는 구간
