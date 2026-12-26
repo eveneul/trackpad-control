@@ -16,8 +16,12 @@ cask "trackpad-control" do
     args:       ["--no-open"],
   }
 
+  # delete:는 관리자 암호를 요구하므로 일반 권한으로 지운다
   uninstall quit:   "com.eveneul.trackpad-control",
-            delete: "/Applications/TrackpadControl.app"
+            script: {
+              executable: "/bin/rm",
+              args:       ["-rf", "/Applications/TrackpadControl.app"],
+            }
 
   zap trash: "~/Library/Preferences/com.eveneul.trackpad-control.plist"
 
