@@ -115,6 +115,21 @@ cd trackpad-control
 
 자동 시험은 `./scripts/test.sh`로 실행합니다. 볼륨과 밝기가 잠깐 바뀌었다가 돌아오고, 스크린샷 십자 커서가 잠깐 나타납니다.
 
+## 새 버전 내기
+
+설치 스크립트는 `main`의 최신 코드를 받으므로 `main`에 올리기만 하면 됩니다. Homebrew에는 다음 순서로 반영합니다.
+
+1. `scripts/build-app.sh`의 `CFBundleShortVersionString`과 `CFBundleVersion`을 올리고 커밋합니다.
+2. 버전 태그를 만들어 올립니다.
+   ```bash
+   git tag v0.3 && git push origin main v0.3
+   ```
+3. 체크섬을 구합니다.
+   ```bash
+   curl -fsSL https://github.com/eveneul/trackpad-control/archive/refs/tags/v0.3.tar.gz | shasum -a 256
+   ```
+4. `Casks/trackpad-control.rb`의 `version`과 `sha256`을 바꿔 커밋하고 `main`에 올립니다.
+
 ## 문제가 생기면
 
 제스처가 끝난 이유, 인식한 탭, 실행에 실패한 동작을 기록에서 볼 수 있습니다.
