@@ -4,6 +4,7 @@ struct Finger {
     let id: Int32  // 닿아 있는 동안 바뀌지 않는 손가락 번호
     let x: Float   // 0 = 왼쪽 끝, 1 = 오른쪽 끝
     let y: Float   // 0 = 아래 끝, 1 = 위 끝
+    var lifting = false   // 막 떼는 중
 }
 
 enum Target { case brightness, volume }
@@ -14,7 +15,7 @@ enum GestureEvent: Equatable {
     case ended(Target)
 }
 
-// 움직이는 손가락만 번호로 따라간다. 커맨드를 누르는 엄지처럼 가만히 닿아 있는 손가락은 무시한다
+// 움직이는 손가락만 번호로 따라간다. 보조키를 누르는 엄지처럼 가만히 닿아 있는 손가락은 무시한다
 struct GestureRecognizer {
     // 조절하고 싶으면 이 숫자를 바꾼다
     var startDistance: Float = 0.03    // 이만큼 움직여야 시작
@@ -23,7 +24,7 @@ struct GestureRecognizer {
     var oneFingerDeadZone: ClosedRange<Float> = 0.35...0.65
     var twoFingerDeadZone: ClosedRange<Float> = 0.45...0.55
 
-    private var starts: [Int32: Finger] = [:]   // 커맨드를 누른 뒤 닿은 손가락의 시작 위치
+    private var starts: [Int32: Finger] = [:]   // 보조키를 누른 뒤 닿은 손가락의 시작 위치
     private var ignored: Set<Int32> = []        // 뗄 때까지 무시할 손가락
     private var active: (target: Target, lastY: [Int32: Float])?
     private var farthest: Float = 0             // 시작 전 가장 많이 움직인 거리
@@ -37,14 +38,14 @@ struct GestureRecognizer {
         active != nil || (starts.count == 2 && mode.allows(2) && !startsInDeadZone)
     }
 
-    mutating func update(fingers: [Finger], command: Bool) -> GestureEvent? {
+    mutating func update(fingers: [Finger], keysHeld: Bool) -> GestureEvent? {
         let present = Set(fingers.map(\.id))
         ignored.formIntersection(present)
 
         // 조절 중: 처음 잡은 손가락만 따라가고, 중간에 닿은 다른 손가락은 무시한다
         if let (target, lastY) = active {
             let mine = fingers.filter { lastY[$0.id] != nil }
-            guard command, !mine.isEmpty else {
+            guard keysHeld, !mine.isEmpty else {
                 active = nil
                 ignore(present)
                 return .ended(target)
@@ -54,8 +55,8 @@ struct GestureRecognizer {
             return delta == 0 ? nil : .moved(target, delta)
         }
 
-        // 커맨드 없이 닿은 손가락은 뗄 때까지 제스처로 보지 않는다
-        guard command else {
+        // 보조키 없이 닿은 손가락은 뗄 때까지 제스처로 보지 않는다
+        guard keysHeld else {
             ignore(present)
             return nil
         }

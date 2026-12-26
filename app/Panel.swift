@@ -4,6 +4,7 @@ import SwiftUI
 struct Panel: View {
     @ObservedObject var engine: Engine
     @ObservedObject var settings: Settings
+    @State private var picking: KeyPath<Settings, TapSetting>?
     @StateObject private var loginItem = LoginItem()
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -13,24 +14,30 @@ struct Panel: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 6) {
-                LevelPane(title: "밝기", symbol: "sun.max.fill", value: engine.brightness, color: .sunlight,
-                          shape: .rect(topLeadingRadius: 22, bottomLeadingRadius: 22,
-                                       bottomTrailingRadius: 7, topTrailingRadius: 7, style: .continuous))
-                LevelPane(title: "볼륨", symbol: "speaker.wave.2.fill", value: engine.volume, color: .sound,
-                          shape: .rect(topLeadingRadius: 7, bottomLeadingRadius: 7,
-                                       bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous))
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                LevelPane(title: "밝기", symbol: "sun.max.fill", value: engine.brightness, color: .sunlight)
+                LevelPane(title: "볼륨", symbol: "speaker.wave.2.fill", value: engine.volume, color: .sound)
             }
-            .frame(height: 168)
+            .frame(height: 150)
 
             if !engine.trackpadConnected {
                 Text("트랙패드에 연결할 수 없음").font(.callout)
             }
-            controls
-            if settings.fingers != .one && !engine.canBlockScroll {
+            HStack(spacing: 8) {
+                tapTile("한 번 탭", \.oneTap)
+                tapTile("두 번 탭", \.twoTaps)
+            }
+            if let picking {
+                TapPicker(title: picking == \.oneTap ? "한 번 탭" : "두 번 탭",
+                          setting: Binding(get: { settings[keyPath: picking] }, set: { set(picking, $0) }),
+                          done: { self.picking = nil })
+            } else {
+                controls
+            }
+            if (settings.fingers != .one || settings.usesTaps) && !engine.canBlockScroll {
                 Button { ScrollBlocker.requestPermission() } label: {
-                    row("스크롤 막기 권한 허용", symbol: "hand.raised.fill")
+                    row("손쉬운 사용 권한 허용", symbol: "hand.raised.fill")
                 }
                 .buttonStyle(.plain)
             }
@@ -38,8 +45,10 @@ struct Panel: View {
             Button { NSApplication.shared.terminate(nil) } label: { row("종료", symbol: "power") }
                 .buttonStyle(.plain)
         }
-        .padding(16)
+        .foregroundStyle(Color.ink)
+        .padding(12)
         .frame(width: 292)
+        .background(Color.surface)
         .onAppear { engine.refresh(); loginItem.refresh() }
         .onReceive(tick) { _ in engine.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
@@ -47,58 +56,125 @@ struct Panel: View {
         }
     }
 
+    private func set(_ tap: KeyPath<Settings, TapSetting>, _ value: TapSetting) {
+        if tap == \.oneTap { settings.oneTap = value } else { settings.twoTaps = value }
+    }
+
+    private func tapTile(_ title: String, _ tap: KeyPath<Settings, TapSetting>) -> some View {
+        Button { picking = picking == tap ? nil : tap } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.caption).foregroundStyle(Color.subtle)
+                    Text(settings[keyPath: tap].title).fontWeight(.medium).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Color.subtle)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 52)
+            .contentShape(.rect)
+            .card(radius: 8, border: picking == tap ? .accent : .line)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var controls: some View {
         VStack(spacing: 12) {
             Toggle(isOn: $settings.enabled) {
-                Text("⌘ 제스처 사용").frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(ModifierKey.label(settings.keys)) 제스처 사용").frame(maxWidth: .infinity, alignment: .leading)
             }
-            .toggleStyle(.switch)
+            .toggleStyle(SolidSwitch())
 
             Group {
-                Picker("손가락 수", selection: $settings.fingers) {
-                    ForEach(FingerMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                keyButtons
+                fingerTabs
 
                 HStack(spacing: 8) {
-                    Text("느림").font(.callout).foregroundStyle(.secondary)
+                    Text("느림").font(.callout).foregroundStyle(Color.subtle)
                     Slider(value: $settings.sensitivity, in: Settings.sensitivityRange)
                         .accessibilityLabel("감도")
-                    Text("빠름").font(.callout).foregroundStyle(.secondary)
+                    Text("빠름").font(.callout).foregroundStyle(Color.subtle)
                 }
             }
             .disabled(!settings.enabled)
 
-            Divider()
+            Rectangle().fill(Color.line).frame(height: 1)
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: { loginItem.set($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("로그인할 때 자동 실행")
                     if let message = loginItem.message {
-                        Text(message).font(.caption).foregroundStyle(.secondary)
+                        Text(message).font(.caption).foregroundStyle(Color.subtle)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .toggleStyle(.switch)
+            .toggleStyle(SolidSwitch())
             .disabled(!loginItem.isInstalled)
         }
-        .tint(.sound)
+        .tint(.accent)
         .padding(14)
-        .glass(in: .rect(cornerRadius: 20, style: .continuous))
+        .card()
+    }
+
+    private var fingerTabs: some View {
+        HStack(spacing: 0) {
+            ForEach(FingerMode.allCases, id: \.self) { mode in
+                let isOn = settings.fingers == mode
+                Button { settings.fingers = mode } label: {
+                    Text(mode.title).fontWeight(.medium)
+                        .frame(maxWidth: .infinity, minHeight: 26)
+                        .background {
+                            if isOn {
+                                RoundedRectangle(cornerRadius: 6).fill(Color.raised)
+                                    .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                            }
+                        }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.muted, in: .rect(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("손가락 수")
+    }
+
+    // 누를 키 고르기. 여러 개를 켜면 함께 눌러야 한다
+    private var keyButtons: some View {
+        HStack(spacing: 6) {
+            ForEach(ModifierKey.allCases, id: \.self) { key in
+                let isOn = settings.keys.contains(key)
+                Button { settings.toggle(key) } label: {
+                    Text(key.symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(isOn ? Color.onAccent : .ink)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .background(isOn ? Color.accent : .surface, in: .rect(cornerRadius: 8))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.line, lineWidth: 1) }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(key.title)
+                .accessibilityLabel(key.title)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
     }
 
     private func row(_ title: String, symbol: String) -> some View {
         HStack {
             Text(title)
             Spacer()
-            Image(systemName: symbol).foregroundStyle(.secondary)
+            Image(systemName: symbol).foregroundStyle(Color.subtle)
         }
-        .padding(.horizontal, 16)
-        .frame(height: 38)
-        .contentShape(.capsule)
-        .glass(in: .capsule)
+        .fontWeight(.medium)
+        .padding(.horizontal, 14)
+        .frame(height: 36)
+        .contentShape(.rect)
+        .card(radius: 8)
     }
 }
 
@@ -107,8 +183,6 @@ private struct LevelPane: View {
     let symbol: String
     let value: Float?
     let color: Color
-    let shape: UnevenRoundedRectangle
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -122,22 +196,84 @@ private struct LevelPane: View {
             }
             .font(.callout.weight(.medium))
         }
-        .foregroundStyle(scheme == .dark ? Color.white : Color.black.opacity(0.85))
+        .foregroundStyle(Color.ink)
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(alignment: .bottom) {
             GeometryReader { area in
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    LinearGradient(colors: [color.opacity(0.75), color.opacity(0.45)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: area.size.height * CGFloat(value ?? 0))
+                    color.frame(height: area.size.height * CGFloat(value ?? 0))
                 }
             }
         }
-        .clipShape(shape)
-        .glass(in: shape)
+        .card()
         .animation(.easeOut(duration: 0.15), value: value)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// 탭에 지정할 동작 고르기
+private struct TapPicker: View {
+    let title: String
+    @Binding var setting: TapSetting
+    let done: () -> Void
+    @State private var shortcuts: [String] = []
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(title).fontWeight(.semibold)
+                Spacer()
+                Button("완료", action: done).buttonStyle(.plain).fontWeight(.medium)
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
+            ForEach(TapAction.allCases, id: \.self) { action in
+                if action == .shortcut {
+                    Menu {
+                        ForEach(shortcuts, id: \.self) { name in
+                            Button(name) { setting.shortcut = name; setting.action = .shortcut }
+                        }
+                        if shortcuts.isEmpty { Text("단축어 앱에 만든 단축어가 없음") }
+                    } label: { row(action) }
+                    .menuStyle(.button)
+                } else {
+                    Button { action == .app ? chooseApp() : (setting.action = action) } label: { row(action) }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(8)
+        .card()
+        .task { shortcuts = await TapRunner.shortcutNames() }
+    }
+
+    private func row(_ action: TapAction) -> some View {
+        let isOn = setting.action == action
+        let detail = action == .app ? setting.appName : action == .shortcut ? setting.shortcut : nil
+        return HStack(spacing: 10) {
+            Image(systemName: action.symbol).frame(width: 18)
+            Text(action.title)
+            Spacer()
+            Text(detail ?? "").font(.caption).foregroundStyle(Color.subtle).lineLimit(1)
+            Image(systemName: "checkmark").opacity(isOn ? 1 : 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(isOn ? Color.muted : .clear, in: .rect(cornerRadius: 6))
+        .contentShape(.rect)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.prompt = "선택"
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        setting.appPath = url.path
+        setting.action = .app
     }
 }

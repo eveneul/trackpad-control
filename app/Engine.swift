@@ -8,11 +8,12 @@ final class Engine: ObservableObject {
     @Published var brightness: Float?
     @Published var volume: Float?
     @Published var trackpadConnected = true
-    @Published var canBlockScroll = false   // 두 손가락에 필요한 손쉬운 사용 권한이 있는지
+    @Published var canBlockScroll = false   // 두 손가락과 탭에 필요한 손쉬운 사용 권한이 있는지
 
     let settings: Settings
 
     private var recognizer = GestureRecognizer()
+    private var taps = TapRecognizer()
     private let controller = Controller()
     private let log = Logger(subsystem: "com.eveneul.trackpad-control", category: "gesture")
     private var activity: NSObjectProtocol?
@@ -66,31 +67,58 @@ final class Engine: ObservableObject {
 
     private func startScrollBlocker() {
         canBlockScroll = ScrollBlocker.hasPermission
-            && ScrollBlocker.start { [weak self] in self?.recognizer.holdsScroll ?? false }
+            && ScrollBlocker.start(
+                isCapturing: { [weak self] in self?.recognizer.holdsScroll ?? false },
+                shouldBlockClick: { [weak self] in
+                    guard let self, self.settings.enabled, self.settings.usesTaps else { return false }
+                    return self.taps.shouldBlockClick(time: ProcessInfo.processInfo.systemUptime)
+                })
     }
 
     func handle(_ fingers: [Finger]) {
         lastFrame = ProcessInfo.processInfo.systemUptime
-        // 다른 보조키 없이 커맨드만 눌렀는지 확인. 클릭 중이면 커맨드+클릭/드래그이므로 제외
+        // 설정한 보조키만 눌렀는지 확인. 클릭 중이면 커맨드+클릭 같은 다른 동작이므로 제외
         let flags = CGEventSource.flagsState(.combinedSessionState)
-        let command = settings.enabled && flags.contains(.maskCommand)
-            && flags.isDisjoint(with: [.maskShift, .maskControl, .maskAlternate])
-            && NSEvent.pressedMouseButtons == 0
+        let modifiers = settings.enabled && ModifierKey.matches(flags, keys: settings.keys)
+        let keysHeld = modifiers && NSEvent.pressedMouseButtons == 0
+        handleTap(fingers, keysHeld: modifiers)
 
         recognizer.mode = settings.fingers
         controller.sensitivity = Float(settings.sensitivity)
-        if let event = recognizer.update(fingers: fingers, command: command) {
+        if let event = recognizer.update(fingers: fingers, keysHeld: keysHeld) {
             switch event {
             case .began(let target): log.notice("시작 \(String(describing: target), privacy: .public)")
             case .ended(let target):
                 // 끊기는 문제를 추적할 수 있게 끝난 이유를 남긴다
-                let reason = command ? "손가락 뗌" : (NSEvent.pressedMouseButtons != 0 ? "클릭" : "커맨드 뗌")
+                let reason = keysHeld ? "손가락 뗌" : (NSEvent.pressedMouseButtons != 0 ? "클릭" : "보조키 뗌")
                 log.notice("끝 \(String(describing: target), privacy: .public): \(reason, privacy: .public), 닿은 손가락 \(fingers.count)")
             case .moved: break
             }
             controller.handle(event)
         }
         updateCursor()
+    }
+
+    private func handleTap(_ fingers: [Finger], keysHeld: Bool) {
+        guard settings.usesTaps else { return taps = TapRecognizer() }
+        taps.waitsForDouble = settings.twoTaps.action != .none
+        // 클릭을 가로챌 권한이 없으면 버튼 상태로 실제 클릭을 구별한다
+        if !canBlockScroll && !fingers.isEmpty && NSEvent.pressedMouseButtons != 0 { taps.cancel() }
+        let wasWaiting = taps.isWaiting
+        runTap(taps.update(fingers: fingers, keysHeld: keysHeld, time: lastFrame))
+        guard taps.isWaiting, !wasWaiting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + taps.doubleGap + 0.01) { [weak self] in
+            guard let self else { return }
+            self.runTap(self.taps.expire(time: ProcessInfo.processInfo.systemUptime))
+        }
+    }
+
+    private func runTap(_ count: Int?) {
+        guard let count else { return }
+        let setting = count == 1 ? settings.oneTap : settings.twoTaps
+        log.notice("탭 \(count)번: \(setting.action.rawValue, privacy: .public)")
+        TapRunner.run(setting)
+        refresh()
     }
 
     private func updateCursor() {
